@@ -39,21 +39,21 @@ def load_data(path=None):
     # Helpful explicit error rather than returning None
     # Students should implement the loading logic described above.
 
-    # get the file to exist
-    fallbackPaths = [
-        Path("datasets/student-mat-mini.csv"),
-        Path("datasets/student-mat.csv"),
-    ]
+    if path is not None:
+        paths = [Path(path)]
+    else:
+        # get the file to exist
+        paths = [
+            Path("datasets/student-mat-mini.csv"),
+            Path("datasets/student-mat.csv"),
+        ]
 
-    if path is None:
-        for fbPath in fallbackPaths:
-            if fbPath.exists():
-                return pd.read_csv(fbPath, sep=None, engine='python')
+    for fbPath in paths:
+        if fbPath.exists():
+            return pd.read_csv(fbPath, sep=None, engine='python')
     
     raise FileNotFoundError(
-        "load_data() is not implemented. Please load 'student-mat-mini.csv' (repo root) "
-        "or 'datasets/student-mat-mini.csv' and return a pandas DataFrame. "
-        "See scripts/generate_mini_dataset.py for generating the mini CSV."
+        "No dataset found. Looked for:\n" + "\n".join(map(str, paths))
     )
 
 
@@ -165,7 +165,7 @@ def train_gb_pipeline(X_train=None, y_train=None):
     preprocessor = ColumnTransformer(transformers=transformer)
     model = Pipeline([
         ("preprocessor", preprocessor),
-        ("classifier", GradientBoostingClassifier()
+        ("classifier", GradientBoostingClassifier(random_state=42)
         )])
     
     model.fit(X_train, y_train)
@@ -186,7 +186,10 @@ class DecisionTree:
 
     def fit(self, X, y):
         """Student: implement recursive split building and store in self.tree"""
-        self.tree = self.build_tree(X, y, 0)
+        X_arr = np.asarray(X)
+        y_arr = np.asarray(y)
+        self.tree = self.build_tree(X_arr, y_arr, 0)
+        return self
 
     # helper function to build the decision tree
     def build_tree(self, X, y, curr_depth):
@@ -206,6 +209,10 @@ class DecisionTree:
         # build the left and right trees
         left_idx = X[:, feature] <= threshold
         right_idx = X[:, feature] > threshold
+
+        # no splitting if either branch is empty
+        if not left_idx.any() or not right_idx.any():
+            return Counter(y).most_common(1)[0][0]
         return {
             "feature": feature,
             "threshold": threshold,
@@ -217,6 +224,8 @@ class DecisionTree:
         """
         1 - sum of probabilities squared
         """
+        if len(y) == 0:
+            return 0.0
         counts = np.array(list(Counter(y).values()))
         probability = counts / len(y)
         return (1 - np.sum(probability**2))
@@ -275,28 +284,34 @@ class RandomForest:
         self.random_state = random_state
         self.trees = []
 
+    # phase 1
     def fit(self, X, y):
         """Student: implement bagging + DecisionTree training"""
         self.trees = []
+        X_arr = np.asarray(X)
+        y_arr = np.asarray(y)
         features = len(X)
         sample = self.sample_size
+        random_num = np.random.default_rng(self.random_state)
 
         for _ in range(self.n_estimators):
             # for each dataset we run a decision tree on it 
             # sampling with replacement
-            indices = np.random.choice(features, sample, replace=True)
-            X_sample, y_sample = X[indices], y[indices]
+            indices = random_num.choice(features, sample, replace=True)
+            X_sample, y_sample = X_arr[indices], y_arr[indices]
             # each subset trains a separate tree
             tree = DecisionTree(max_depth=self.max_depth)
             tree.fit(X_sample, y_sample)
 
             # store it 
             self.trees.append(tree)
-
+        return self
 
     def predict(self, X):
+
         """Student: implement majority-vote across self.trees"""
         predictions = []
+        X = np.asarray(X) # sklearn (e.g. stacking) may pass a DataFrame
         for row in X:
             tree_predictions = []
             for tree in self.trees:
@@ -306,4 +321,18 @@ class RandomForest:
             # majority as output
             majority = Counter(tree_predictions).most_common(1)[0][0]
             predictions.append(majority)
-        return predictions
+        return np.array(predictions)  # array (not list) so sklearn stacking works
+
+    ## for stacking in phase 2 ##
+    def get_params(self, deep=True):
+        return {
+        "n_estimators": self.n_estimators,
+        "max_depth": self.max_depth,
+        "sample_size": self.sample_size,
+        "random_state": self.random_state,
+    }
+
+    def set_params(self, **params):
+        for key, value in params.items():
+            setattr(self, key, value)
+        return self
