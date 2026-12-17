@@ -165,7 +165,7 @@ def train_gb_pipeline(X_train=None, y_train=None):
     preprocessor = ColumnTransformer(transformers=transformer)
     model = Pipeline([
         ("preprocessor", preprocessor),
-        ("classifier", GradientBoostingClassifier()
+        ("classifier", GradientBoostingClassifier(random_state=42)
         )])
     
     model.fit(X_train, y_train)
@@ -209,6 +209,10 @@ class DecisionTree:
         # build the left and right trees
         left_idx = X[:, feature] <= threshold
         right_idx = X[:, feature] > threshold
+
+        # no splitting if either branch is empty
+        if not left_idx.any() or not right_idx.any():
+            return Counter(y).most_common(1)[0][0]
         return {
             "feature": feature,
             "threshold": threshold,
@@ -307,7 +311,7 @@ class RandomForest:
 
         """Student: implement majority-vote across self.trees"""
         predictions = []
-        X = np.asarray(X)  # sklearn (e.g. stacking) may pass a DataFrame
+        X = np.asarray(X) # sklearn (e.g. stacking) may pass a DataFrame
         for row in X:
             tree_predictions = []
             for tree in self.trees:
